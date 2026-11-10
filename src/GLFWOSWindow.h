@@ -81,6 +81,10 @@ typedef UIOSWindowGraphicsHints GLFWGraphicsHints;
 #define GLFWGraphicsHintsGLES3     ((GLFWGraphicsHints){ .profile = 1, .api = 2, .major = 3, .minor = 0 })
 #define GLFWGraphicsHintsGLES3_2   ((GLFWGraphicsHints){ .profile = 1, .api = 2, .major = 3, .minor = 2 })
 
+// Offscreen software OpenGL through OSMesa (GL 3.2 core).
+// Use with MULLE_GLFW_PLATFORM=null for a display-less application.
+#define GLFWGraphicsHintsOSMesa    ((GLFWGraphicsHints){ .profile = 2, .api = 3, .lib = 3, .major = 3, .minor = 2 })
+
 // Apply driver-selection env vars from hints fields before glfwInit().
 // Sets __GLX_VENDOR_LIBRARY_NAME, MESA_LOADER_DRIVER_OVERRIDE,
 // LD_LIBRARY_PATH, LIBGL_DRIVERS_PATH, __EGL_VENDOR_LIBRARY_FILENAMES,
@@ -91,6 +95,22 @@ void   GLFWGraphicsHintsApplyDriverEnv( GLFWGraphicsHints hints);
 
 
 #define GLFWOSWindowStyleMaskDefault  0
+
+
+//
+// Snapshot of the last failed window creation on the calling thread.
+// The pointer returned by +lastWindowError is valid until the next window
+// creation attempt on the same thread.
+//
+struct GLFWWindowError
+{
+   int               code;
+   CGRect            frame;
+   NSUInteger        styleMask;
+   GLFWGraphicsHints graphicsHints;
+   char              titleUTF8String[ 256];
+   char              descriptionUTF8String[ 256];
+};
 
 
 //
@@ -122,6 +142,7 @@ void   GLFWGraphicsHintsApplyDriverEnv( GLFWGraphicsHints hints);
    struct UIOSWindowInfo    _windowInfo;
 
    void                     *_osmesaBlitState;  // struct mulle__osmesa_blit_state*
+   BOOL                     _softwareFramePresented;
 
 #ifdef __APPLE__
    // Opaque CAMetalLayer * (retained) attached to the cocoa content view when
@@ -202,6 +223,10 @@ void   GLFWGraphicsHintsApplyDriverEnv( GLFWGraphicsHints hints);
                        styleMask:(NSUInteger) styleMask
                    graphicsHints:(GLFWGraphicsHints) graphicsHints;
 
+// Returns the error that caused the most recent window creation on this
+// thread to return nil, or NULL if the last attempt succeeded.
++ (const struct GLFWWindowError *) lastWindowError;
+
 + (instancetype) windowWithFrame:(CGRect) frame
                  titleUTF8String:(char *) title
                        styleMask:(NSUInteger) styleMask;
@@ -265,8 +290,22 @@ void   GLFWGraphicsHintsApplyDriverEnv( GLFWGraphicsHints hints);
 
 // On macOS, for a GLFW_NO_API window, returns the attached CAMetalLayer * as
 // an opaque void * (for the Metal CG backend / nvgCreateMTL). NULL otherwise.
-- (void *) backendMetalLayer                       MULLE_OBJC_THREADSAFE_METHOD;- (void) os_setSwapInterval:(NSUInteger) value     MULLE_OBJC_THREADSAFE_METHOD;
+- (void *) backendMetalLayer                       MULLE_OBJC_THREADSAFE_METHOD;
+
+- (void) os_setSwapInterval:(NSUInteger) value     MULLE_OBJC_THREADSAFE_METHOD;
 - (void) os_swapBuffers                            MULLE_OBJC_THREADSAFE_METHOD;
+
+//
+// Present a CPU-rendered RGBA frame (top row first) directly to the native
+// X11 or Wayland window. This reuses the same software blit path as the
+// OSMesa fallback and does not require NanoVG or OpenGL drawing calls.
+//
+// The next -os_swapBuffers will see that a software frame was already
+// presented and skip glfwSwapBuffers, so the frame is not overwritten by an
+// unrelated GL backbuffer.
+//
+- (BOOL) os_presentRGBABytes:(void *) bytes
+                        size:(CGPixelSize) size MULLE_OBJC_THREADSAFE_METHOD;
 
 // bind GL context of the window to the current thread
 // synonymous with activate. These methods do not call mulleGainAccess or

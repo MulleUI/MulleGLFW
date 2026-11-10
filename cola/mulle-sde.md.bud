@@ -1,6 +1,6 @@
 ## mulle-sde
 
-This is a [mulle-sde](//github.com/mulle-sde) project. mulle-sde combines
+This is a [mulle-sde](https://mulle-sde.github.io/) project. mulle-sde combines
 recursive package management with cross-platform builds via **cmake**:
 
 Action  | Command                               | Description

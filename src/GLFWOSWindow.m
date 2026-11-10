@@ -37,6 +37,7 @@
 
 #define _POSIX_C_SOURCE 200112L
 #include <stdlib.h>
+#include <string.h>
 
 #import "GLFWOSWindow.h"
 #include <mulle-buffer/mulle-buffer.h>
@@ -45,6 +46,44 @@
 
 #import "GLFWOSWindow+UIEvent.h"
 #import <MulleUIApplication/UIOSWindow+DebugPrivate.h>
+
+
+// ---------------------------------------------------------------------------
+// GL entry points must be resolved through GLFW, not through libGL.  With an
+// OSMesa context, direct libGL calls dispatch through GLX/EGL and never reach
+// the OSMesa context.  These are the only GL functions MulleGLFW itself uses.
+// ---------------------------------------------------------------------------
+typedef const unsigned char *(*mulle_glfw_getstring_t)( unsigned int name);
+typedef void (*mulle_glfw_getintegerv_t)( unsigned int pname, int *params);
+
+static mulle_glfw_getstring_t    mulle_glfw_getstring;
+static mulle_glfw_getintegerv_t  mulle_glfw_getintegerv;
+
+
+static void   mulle_glfw_load_gl_procs( void)
+{
+   if( ! mulle_glfw_getstring)
+      mulle_glfw_getstring = (mulle_glfw_getstring_t)
+                             glfwGetProcAddress( "glGetString");
+   if( ! mulle_glfw_getintegerv)
+      mulle_glfw_getintegerv = (mulle_glfw_getintegerv_t)
+                               glfwGetProcAddress( "glGetIntegerv");
+}
+
+
+static const unsigned char   *mulle_glfw_glGetString( unsigned int name)
+{
+   mulle_glfw_load_gl_procs();
+   return( mulle_glfw_getstring ? mulle_glfw_getstring( name) : NULL);
+}
+
+
+static void   mulle_glfw_glGetIntegerv( unsigned int pname, int *params)
+{
+   mulle_glfw_load_gl_procs();
+   if( mulle_glfw_getintegerv)
+      mulle_glfw_getintegerv( pname, params);
+}
 
 
 // ---------------------------------------------------------------------------
@@ -515,6 +554,48 @@ static struct
 } ClassStatic;
 
 
+#if defined( _WIN32)
+# define MULLE_GLFW_THREAD_LOCAL   __declspec( thread)
+#else
+# define MULLE_GLFW_THREAD_LOCAL   __thread
+#endif
+
+static MULLE_GLFW_THREAD_LOCAL struct GLFWWindowError   _lastWindowError;
+static MULLE_GLFW_THREAD_LOCAL int                      _haveLastWindowError;
+
+
+static void   GLFWOSWindowClearLastError( void)
+{
+   _haveLastWindowError = 0;
+}
+
+
+static void   GLFWOSWindowSetLastError( int code,
+                                        char *description,
+                                        CGRect frame,
+                                        NSUInteger styleMask,
+                                        GLFWGraphicsHints graphicsHints,
+                                        char *title)
+{
+   _lastWindowError.code            = code;
+   _lastWindowError.frame           = frame;
+   _lastWindowError.graphicsHints   = graphicsHints;
+   _lastWindowError.styleMask       = styleMask;
+
+   strncpy( _lastWindowError.titleUTF8String,
+            title ? title : "",
+            sizeof( _lastWindowError.titleUTF8String) - 1);
+   _lastWindowError.titleUTF8String[ sizeof( _lastWindowError.titleUTF8String) - 1] = 0;
+
+   strncpy( _lastWindowError.descriptionUTF8String,
+            description ? description : "",
+            sizeof( _lastWindowError.descriptionUTF8String) - 1);
+   _lastWindowError.descriptionUTF8String[ sizeof( _lastWindowError.descriptionUTF8String) - 1] = 0;
+
+   _haveLastWindowError = 1;
+}
+
+
 // this will be called for subclasses as well, does it matter ?
 + (void) initialize
 {
@@ -531,6 +612,12 @@ static struct
       s = getenv( "UIDebuggingFlags");
    if( s)
       ClassStatic._debuggingFlags = strtol( s, NULL, 0);
+}
+
+
++ (const struct GLFWWindowError *) lastWindowError
+{
+   return( _haveLastWindowError ? &_lastWindowError : NULL);
 }
 
 
@@ -730,6 +817,8 @@ static void   glfw_os_window_break_on_me( void)
    _debuggingFlags = ClassStatic._debuggingFlags;
 #endif
 
+   GLFWOSWindowClearLastError();
+
    // TODO: create windows invisible always, but make visible after first
    //       render call. pro: window won't show up empty for an unknown
    //       amount of time. con: window won't show up at all for an unknown
@@ -850,6 +939,12 @@ static void   glfw_os_window_break_on_me( void)
    if( profile == GLFW_OPENGL_COMPAT_PROFILE)
    {
       UIOSWindowLog( "OpenGL compat not posible with Apple");
+      GLFWOSWindowSetLastError( 0,
+                                "OpenGL compatibility profile is not supported on Apple",
+                                frame,
+                                styleMask,
+                                hints,
+                                title);
       [self release];
       return( nil);
    }
@@ -982,10 +1077,18 @@ retry:
       case 65537 :
          aux = "\nUIApplication is likely not initialized yet.";
       }
+      GLFWOSWindowSetLastError( code,
+                                (char *) description,
+                                frame,
+                                styleMask,
+                                hints,
+                                title);
       mulle_fprintf( stderr, "error #%d: glfwCreateWindow failed \"%s\"%s\n", code, description, aux);
       [self release];
       return( nil);
    }
+
+   GLFWOSWindowClearLastError();
 
    _sharingWindow = (GLFWOSWindow *) [sharingWindow retain];
    if( _sharingWindow)
@@ -1056,21 +1159,21 @@ retry:
 
    if( _haveGraphicsContext)
    {
-      glfwMakeContextCurrent( _window);  // needed, otherwise glGetIntegerv( GL_SAMPLES_ARB, &samples) fails
+      glfwMakeContextCurrent( _window);  // needed, otherwise mulle_glfw_glGetIntegerv( GL_SAMPLES_ARB, &samples) fails
 
       // A NULL GL_VERSION means the context was created by GLFW but GL
       // function calls are not reaching it. The most common cause is using
       // GLFW_OSMESA_CONTEXT_API without a function loader (GLAD /
       // glfwGetProcAddress): OSMesa maintains its own context TLS separate
       // from libGL's GLX/EGL dispatch, so direct libGL calls return NULL.
-      if( ! glGetString( GL_VERSION))
+      if( ! mulle_glfw_glGetString( GL_VERSION))
       {
          int          code;
          const char   *description;
 
          code = glfwGetError( &description);
          mulle_fprintf( stderr, "error: GL context is not functional "
-                                "(glGetString( GL_VERSION) returned NULL)\n"
+                                "(mulle_glfw_glGetString( GL_VERSION) returned NULL)\n"
                                 "       Likely cause: context creation API is not "
                                 "reachable via direct libGL calls.\n"
                                 "       If OSMesa (--mesa) was requested, GL "
@@ -1079,6 +1182,12 @@ retry:
                                 "OSMesa.\n"
                                 "       GLFW error %d: %s\n",
                         code, description ? description : "(none)");
+         GLFWOSWindowSetLastError( code,
+                                   (char *) description,
+                                   frame,
+                                   styleMask,
+                                   hints,
+                                   title);
          glfwMakeContextCurrent( NULL);
          [self release];
          return( nil);
@@ -1088,11 +1197,11 @@ retry:
 #if defined(__APPLE__)
       GLint sampleBuffers = 0;
 
-      glGetIntegerv( GL_SAMPLE_BUFFERS, &sampleBuffers);
+      mulle_glfw_glGetIntegerv( GL_SAMPLE_BUFFERS, &sampleBuffers);
       if( sampleBuffers > 0) 
-         glGetIntegerv( GL_SAMPLES, &samples);
+         mulle_glfw_glGetIntegerv( GL_SAMPLES, &samples);
 #else
-      glGetIntegerv( GL_SAMPLES_ARB, &samples);
+      mulle_glfw_glGetIntegerv( GL_SAMPLES_ARB, &samples);
 #endif
       if( samples == 4)
          _antiAliasing = YES;
@@ -1532,7 +1641,7 @@ static char  *context_profile_utf8string( int value)
                            forward_s,
                            msaa_utf8string( _antiAliasing ? 4 : 0),
                            context_vendor_utf8string( vendor),
-                           glGetString( GL_RENDERER) ? (char *) glGetString( GL_RENDERER) : "unknown",
+                           mulle_glfw_glGetString( GL_RENDERER) ? (char *) mulle_glfw_glGetString( GL_RENDERER) : "unknown",
                            glfw_major,
                            glfw_minor,
                            glfw_revision);
@@ -1579,6 +1688,52 @@ static struct
 }
 
 
+- (BOOL) os_presentRGBABytes:(void *) bytes
+                        size:(CGPixelSize) size
+{
+   // can be called from any thread, but normally from the render thread
+   assert( _window);
+
+   if( ! bytes || size.width < 1.0 || size.height < 1.0)
+      return( NO);
+
+#if MULLE_GLFW_OSMESA
+   {
+      struct mulle__osmesa_blit_state   *state;
+
+      state = (struct mulle__osmesa_blit_state *) _osmesaBlitState;
+      if( state &&
+          (state->width  != (int) size.width ||
+           state->height != (int) size.height))
+      {
+         mulle__osmesa_blit_state_destroy( state);
+         _osmesaBlitState = NULL;
+         state            = NULL;
+      }
+
+      if( ! state)
+      {
+         state             = mulle__osmesa_blit_state_create( _window,
+                                                              (int) size.width,
+                                                              (int) size.height);
+         _osmesaBlitState  = state;
+      }
+      if( ! state)
+         return( NO);
+
+      mulle__osmesa_do_blit( state, bytes,
+                             (int) size.width, (int) size.height);
+      _softwareFramePresented = YES;
+      return( YES);
+   }
+#else
+   (void) bytes;
+   (void) size;
+   return( NO);
+#endif
+}
+
+
 - (void) os_swapBuffers
 {
    // can be called from any thread
@@ -1591,6 +1746,16 @@ static struct
       // https://github.com/glfw/glfw/issues/2109
       if( glfwGetWindowAttrib( _window, GLFW_VISIBLE))
       {
+         // A Cairo/OSMesa software frame was already pushed into the native
+         // window. Swapping an unrelated GL backbuffer would overwrite it.
+         if( _softwareFramePresented)
+         {
+            _softwareFramePresented     = NO;
+            _lastSwapBuffersTimestamp   = mulle_absolutetime_now();
+            UIOSWindowSwapLog( "software frame already presented, skipping GL swap");
+            return;
+         }
+
          UIOSWindowSwapLog( "\033[1mswapped buffers\033[0m (thread=%p current-before-swap=%p %s)",
                              [NSThread currentThread], glfwGetCurrentContext(),
                              glfwGetCurrentContext() == _window ? "MATCH" : "*** MISMATCH ***");
@@ -1676,6 +1841,17 @@ static struct
 
    flag = glfwWindowShouldClose( _window) ? YES : NO;
    return( flag);
+}
+
+
+- (void) os_cancelClose
+{
+   // can be called from any thread
+   // we are finalized if _window nil
+   if( _window)
+      glfwSetWindowShouldClose( _window, GL_FALSE);
+   else
+      UIOSWindowLogVerbose( "Can't cancel close request, have no window any more");
 }
 
 

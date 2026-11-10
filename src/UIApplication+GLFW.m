@@ -37,6 +37,9 @@
 #import "GLFWOSScreen.h"
 #import "GLFWOSGamepad.h"
 
+#include <stdlib.h>
+#include <string.h>
+
 
 #ifdef DEBUG
 //# define GLFW_LOG_ERROR
@@ -163,6 +166,18 @@ static void   joystickCallback( int jid, int event)
    // either... (prefer gamepads)
    glfwInitHint( GLFW_JOYSTICK_HAT_BUTTONS, GLFW_FALSE);
 
+   // MULLE_GLFW_PLATFORM=null selects GLFW's headless platform. It is useful
+   // with GLFW_OSMESA_CONTEXT_API for rendering without X11 or Wayland.
+#if defined( GLFW_PLATFORM) && defined( GLFW_PLATFORM_NULL)
+   {
+      char   *platform;
+
+      platform = getenv( "MULLE_GLFW_PLATFORM");
+      if( platform && ! strcmp( platform, "null"))
+         glfwInitHint( GLFW_PLATFORM, GLFW_PLATFORM_NULL);
+   }
+#endif
+
    if( ! glfwInit())
    {
       fprintf( stderr, "Couldn't get GLFW initialized\n");
@@ -176,12 +191,14 @@ static void   joystickCallback( int jid, int event)
 {
    // this doesn't exit the app,
 
-   // glfwPostEmptyEvent creates a Wayland wl_display_sync callback, which is
-   // destroyed when its "done" event is dispatched. If we go straight to
-   // glfwTerminate, wl_display_disconnect discards that event and the callback
-   // leaks. There are no windows left at this point, so draining pending
-   // events here is safe.
-   glfwPollEvents();
+   // No glfwPollEvents here. The events GLFW has queued at this point belong to
+   // windows that are already destroyed, and the Wayland backend dispatches
+   // libdecor frames through them: the poll then dereferences a surface that is
+   // gone (wl_display_dispatch_queue_pending -> libdecor-cairo), which is a
+   // crash at exit. UIApplication drains them in
+   // -pollEventsBeforeWindowTeardown, while there is still a window left, which
+   // also disposes of the wl_display_sync callback that glfwPostEmptyEvent
+   // leaves behind before glfwTerminate disconnects the display.
 
    // This function destroys all remaining windows and cursors, restores any
    // modified gamma ramps and frees any other allocated resources. Once this
