@@ -1,6 +1,8 @@
 <!-- keywords: mulle-glfw, GLFWOSWindow, GLFWOSScreen, GLFWOSGamepad, UIApplication -->
 # mulle-glfw
 
+MulleUI's GLFW layer: OSWindow, events, screens, gamepads, app glue.
+
 Use this when changing the repo's GLFW-backed windowing layer, not generic GLFW code. The local public surfaces are `GLFWOSWindow`, `GLFWOSWindow (UIEvent)`, `GLFWOSScreen`, `GLFWOSGamepad`, and the `UIApplication` category that initializes GLFW and wires monitor and joystick callbacks.
 
 ## Understand first
@@ -16,7 +18,7 @@ mulle-sde code search GLFWGraphicsHintsApplyDriverEnv
 ## Local references
 
 - `README.md`
-- `asset/dox/TOC.md`
+- `asset/dox/api/toc/index.md`
 - `src/GLFWOSWindow.h`
 - `src/GLFWOSWindow+UIEvent.h`
 - `src/GLFWOSScreen.h`

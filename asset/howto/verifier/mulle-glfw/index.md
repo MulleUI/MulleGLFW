@@ -1,6 +1,8 @@
 <!-- keywords: GLFWOSWindow, GLFWOSScreen, GLFWOSGamepad, UIApplication, OpenGL, context sharing -->
 # mulle-glfw
 
+Verify GLFW OSWindow, event, screen, gamepad, and driver selection.
+
 Use this when verifying app code that uses MulleGLFW windows, events, screen queries, gamepads, or backend/driver selection. The exported families worth checking first are `GLFWOSWindow`, `GLFWOSWindow (UIEvent)`, `GLFWOSScreen`, `GLFWOSGamepad`, and the `UIApplication` GLFW category.
 
 ## Understand first
@@ -17,7 +19,7 @@ mulle-sde code search GLFWGraphicsHintsApplyDriverEnv
 ## Local references
 
 - `README.md`
-- `asset/dox/TOC.md`
+- `asset/dox/api/toc/index.md`
 - `demo/README.md`
 - `src/GLFWOSWindow.h`
 - `src/GLFWOSWindow.m`

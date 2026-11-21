@@ -1,6 +1,8 @@
 <!-- keywords: debugger, mulle-glfw, GLFWOSWindow, GLFWOSScreen, GLFWOSGamepad, UIApplication -->
 # mulle-glfw
 
+GLFW window, event, screen, or gamepad bug? Start in the local family.
+
 Use this when debugging the repo's GLFW-backed window, event, screen, or gamepad layer. The recurring local families are `GLFWOSWindow`, `GLFWOSWindow (UIEvent)`, `GLFWOSScreen`, `GLFWOSGamepad`, and `UIApplication (GLFW)`.
 
 ## Understand first
@@ -17,7 +19,7 @@ mulle-sde code search os_activateGraphicsContext
 ## Local references
 
 - `README.md`
-- `asset/dox/TOC.md`
+- `asset/dox/api/toc/index.md`
 - `demo/README.md`
 - `src/GLFWOSWindow.h`
 - `src/GLFWOSWindow.m`
