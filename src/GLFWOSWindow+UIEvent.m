@@ -320,7 +320,7 @@ static void   windowFramebufferResizeCallback( GLFWwindow* window, int width, in
 
    UIOSWindowEventLog( "");
 
-   event = [UIWindowRefreshEvent alloc];
+   event = [UIWindowCloseEvent alloc];
    event = [event init];
    event = [event autorelease];
    _windowEventsCallback( self, event);

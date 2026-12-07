@@ -39,6 +39,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if MULLE_GLFW_WAYLAND
+# include <ctype.h>
+# include <unistd.h>
+#endif
+
 #import "GLFWOSWindow.h"
 #include <mulle-buffer/mulle-buffer.h>
 
@@ -84,6 +89,46 @@ static void   mulle_glfw_glGetIntegerv( unsigned int pname, int *params)
    if( mulle_glfw_getintegerv)
       mulle_glfw_getintegerv( pname, params);
 }
+
+
+#if MULLE_GLFW_WAYLAND
+
+// The Wayland app id is what GNOME Shell (and the dock) match a window
+// against a .desktop file. Without it a window is a nameless "window app":
+// generic icon, no association, no pinning. Default it to the lowercased
+// executable name, which is the usual desktop file id (MulleTerminal ->
+// mulleterminal).
+//
+// Only Linux exposes the executable path portably (/proc/self/exe). Elsewhere
+// there is no dependable equivalent, so the app id is left unset rather than
+// guessed from a non-portable function.
+static char   *mulle_glfw_app_id( void)
+{
+#if defined( __linux__)
+   static char   buf[ 256];
+   char          *name;
+   size_t        i;
+   ssize_t       len;
+
+   len = readlink( "/proc/self/exe", buf, sizeof( buf) - 1);
+   if( len <= 0)
+      return( NULL);
+   buf[ len] = 0;
+
+   name = strrchr( buf, '/');
+   if( name)
+      memmove( buf, name + 1, strlen( name + 1) + 1);
+
+   for( i = 0; buf[ i]; i++)
+      buf[ i] = (char) tolower( (unsigned char) buf[ i]);
+
+   return( buf);
+#else
+   return( NULL);
+#endif
+}
+
+#endif
 
 
 // ---------------------------------------------------------------------------
@@ -446,6 +491,202 @@ mulle__osmesa_do_blit( struct mulle__osmesa_blit_state *st,
 }
 
 #endif // MULLE_GLFW_OSMESA
+
+
+// ---------------------------------------------------------------------------
+// Launcher activation (xdg-activation-v1)
+//
+// A desktop launcher hands the application a token in XDG_ACTIVATION_TOKEN.
+// Passing that token back to the compositor together with the new surface is
+// how the application reports that the launch has arrived: it ends the
+// launcher's startup sequence (the spinning busy cursor) and lets the
+// compositor give the new window keyboard focus. GLFW never reads the
+// variable, so without this a window opened from the app grid is mapped, but
+// stays unfocused until the launcher gives up.
+//
+// The part of the protocol that is needed here is tiny, so it is spelled out
+// instead of pulling in generated code: one global and one request.
+// ---------------------------------------------------------------------------
+#if MULLE_GLFW_WAYLAND
+
+# ifndef GLFW_EXPOSE_NATIVE_WAYLAND
+#  define GLFW_EXPOSE_NATIVE_WAYLAND
+# endif
+# include <wayland-client.h>
+# include <GLFW/glfw3native.h>
+
+struct xdg_activation_v1;
+struct xdg_activation_token_v1;
+
+#define XDG_ACTIVATION_V1_DESTROY   0
+#define XDG_ACTIVATION_V1_ACTIVATE  2
+
+// Same layout as the wayland-scanner output for xdg-activation-v1, with the
+// interface symbols kept local to this file.
+static const struct wl_interface   mulle__activation_token_interface;
+
+static const struct wl_interface   *mulle__activation_types[ 7] =
+{
+   NULL,
+   &mulle__activation_token_interface,
+   NULL,
+   &wl_surface_interface,
+   NULL,
+   &wl_seat_interface,
+   &wl_surface_interface
+};
+
+static const struct wl_message   mulle__activation_requests[ 3] =
+{
+   { "destroy",              "",   mulle__activation_types + 0},
+   { "get_activation_token", "n",  mulle__activation_types + 1},
+   { "activate",             "so", mulle__activation_types + 2}
+};
+
+static const struct wl_interface   mulle__activation_interface =
+{
+   "xdg_activation_v1", 1,
+   3, mulle__activation_requests,
+   0, NULL
+};
+
+static const struct wl_message   mulle__activation_token_requests[ 5] =
+{
+   { "set_serial",  "uo", mulle__activation_types + 4},
+   { "set_app_id",  "s",  mulle__activation_types + 0},
+   { "set_surface", "o",  mulle__activation_types + 6},
+   { "commit",      "",   mulle__activation_types + 0},
+   { "destroy",     "",   mulle__activation_types + 0}
+};
+
+static const struct wl_interface   mulle__activation_token_interface =
+{
+   "xdg_activation_token_v1", 1,
+   5, mulle__activation_token_requests,
+   0, NULL
+};
+
+
+struct mulle__activation
+{
+   struct xdg_activation_v1   *manager;
+};
+
+
+// The token is captured when the window is created and consumed when it is
+// shown. Clearing the variable early matters: the window is only mapped after
+// the first frame, and the shell for the terminal is spawned before that, so
+// leaving it set would leak a launch token into every shell we start.
+static char   *mulle__activation_token;
+
+
+static void
+mulle__wayland_capture_launch( void)
+{
+   char   *token;
+
+   if( mulle__activation_token)
+      return;
+
+   token = getenv( "XDG_ACTIVATION_TOKEN");
+   if( ! token || ! *token)
+      return;
+
+   mulle__activation_token = malloc( strlen( token) + 1);
+   if( ! mulle__activation_token)
+      return;
+   strcpy( mulle__activation_token, token);
+   unsetenv( "XDG_ACTIVATION_TOKEN");
+}
+
+
+static void
+mulle__activation_registry_global( void *data,
+                                  struct wl_registry *registry,
+                                  uint32_t name,
+                                  const char *interface,
+                                  uint32_t version)
+{
+   struct mulle__activation   *activation = data;
+
+   if( activation->manager)
+      return;
+   if( strcmp( interface, mulle__activation_interface.name))
+      return;
+
+   activation->manager = wl_registry_bind( registry, name,
+                                           &mulle__activation_interface, 1);
+}
+
+
+static void
+mulle__activation_registry_global_remove( void *data,
+                                         struct wl_registry *registry,
+                                         uint32_t name)
+{
+   (void) data;
+   (void) registry;
+   (void) name;
+}
+
+
+static const struct wl_registry_listener   mulle__activation_registry_listener =
+{
+   mulle__activation_registry_global,
+   mulle__activation_registry_global_remove
+};
+
+
+// Called once, when the window is shown. The token belongs to this launch
+// only and is consumed here, so that the shell started right after the window
+// does not inherit it.
+static void
+mulle__wayland_complete_launch( void *glfwWindow)
+{
+   struct mulle__activation   activation;
+   struct wl_display         *display;
+   struct wl_registry        *registry;
+   struct wl_surface         *surface;
+   char                      *token;
+
+   token = mulle__activation_token;
+   if( ! token || ! *token)
+      return;
+
+   display = glfwGetWaylandDisplay();
+   surface = glfwGetWaylandWindow( glfwWindow);
+   if( ! display || ! surface)
+      return;
+
+   memset( &activation, 0, sizeof( activation));
+
+   registry = wl_display_get_registry( display);
+   if( ! registry)
+      return;
+   wl_registry_add_listener( registry, &mulle__activation_registry_listener,
+                             &activation);
+   wl_display_roundtrip( display);
+   wl_registry_destroy( registry);
+
+   if( ! activation.manager)
+      return;
+
+   wl_proxy_marshal_flags( (struct wl_proxy *) activation.manager,
+                           XDG_ACTIVATION_V1_ACTIVATE,
+                           NULL,
+                           wl_proxy_get_version( (struct wl_proxy *) activation.manager),
+                           0,
+                           token,
+                           surface);
+   wl_proxy_marshal_flags( (struct wl_proxy *) activation.manager,
+                           XDG_ACTIVATION_V1_DESTROY,
+                           NULL,
+                           wl_proxy_get_version( (struct wl_proxy *) activation.manager),
+                           WL_MARSHAL_FLAG_DESTROY);
+   wl_display_flush( display);
+}
+
+#endif // MULLE_GLFW_WAYLAND
 
 
 // ---------------------------------------------------------------------------
@@ -993,6 +1234,16 @@ retry:
    if( lib != -1)
       glfwWindowHint( GLFW_CONTEXT_CREATION_API, lib);
 
+#if MULLE_GLFW_WAYLAND
+   {
+      char   *appID;
+
+      appID = mulle_glfw_app_id();
+      if( appID)
+         glfwWindowHintString( GLFW_WAYLAND_APP_ID, appID);
+   }
+#endif
+
    _window = glfwCreateWindow( (int) frame.size.width,
                                (int) frame.size.height,
                                title ? title : "",
@@ -1089,6 +1340,11 @@ retry:
    }
 
    GLFWOSWindowClearLastError();
+
+#if MULLE_GLFW_WAYLAND
+   if( glfwGetPlatform() == GLFW_PLATFORM_WAYLAND)
+      mulle__wayland_capture_launch();
+#endif
 
    _sharingWindow = (GLFWOSWindow *) [sharingWindow retain];
    if( _sharingWindow)
@@ -1898,6 +2154,10 @@ static struct
    assert( _window);
 
    glfwShowWindow( _window);
+#if MULLE_GLFW_WAYLAND
+   if( glfwGetPlatform() == GLFW_PLATFORM_WAYLAND)
+      mulle__wayland_complete_launch( _window);
+#endif
 }
 
 

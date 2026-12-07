@@ -65,3 +65,21 @@ export MULLE_CRAFT_PLATFORMS="linux"
 export MULLE_SOURCETREE_PLATFORMS="linux"
 
 
+#
+#
+#
+export TEST_PROJECT_URL="https://github.com/MulleUI/MulleGLFW/archive/latest.tar.gz"
+
+
+#
+#
+#
+export TEST_PROJECT_NODETYPE="tar"
+
+
+#
+#
+#
+export TEST_PROJECT_TAG="latest"
+
+
