@@ -60,6 +60,7 @@ The primary window class wrapping a GLFW window handle.
 - `NSLock *_windowInfoLock` + `struct UIOSWindowInfo _windowInfo` - Cached window dimensions and state.
 - `NSLock *_inputStateLock` - Protects cached input state.
 - `void *_osmesaBlitState` - Opaque OSMesa blit state (struct `mulle__osmesa_blit_state*`).
+- `BOOL _softwareFramePresented` - Set once a CPU frame was presented via `os_presentRGBABytes:size:`, so the next `os_swapBuffers` skips `glfwSwapBuffers`.
 - `void *_metalLayer` (macOS only) - Opaque `CAMetalLayer*` attached for `GLFW_NO_API` windows; vended via `-backendMetalLayer`.
 - `mulle_atomic_pointer_t _atomicActiveThread` - Thread that currently owns the (active) context.
 
@@ -102,13 +103,34 @@ Creation (Main Thread Only):
 
 The `+windowWithFrame:` class methods `alloc`/`init`/`autorelease` in one step; use them unless you manage an `@autoreleasepool`.
 
+Error Reporting (Main Thread Only):
+```objective-c
+// Returns the error that caused the most recent window creation on this
+// thread to return nil, or NULL if the last attempt succeeded.
++ (const struct GLFWWindowError *) lastWindowError;
+```
+`+lastWindowError` returns a thread-local snapshot of the last failed window creation (valid until the next creation attempt on the same thread), or NULL if the last attempt succeeded:
+```c
+struct GLFWWindowError
+{
+   int               code;
+   CGRect            frame;
+   NSUInteger        styleMask;
+   GLFWGraphicsHints graphicsHints;
+   char              titleUTF8String[ 256];
+   char              descriptionUTF8String[ 256];
+};
+```
+It records the failure `code`, the requested `frame`/`styleMask`/`graphicsHints`, and the title plus a human-readable `descriptionUTF8String`.
+
 **Style Mask Constants:**
 - `GLFWOSWindowStyleMaskDefault` - Default window style (0).
 - Combined with `UIWindowStyle*` flags: `UIWindowStyleBare`, `UIWindowStyleResizable`, `UIWindowStyleFloating`, `UIWindowStyleTransparent`, `UIWindowStyleAntiAlias`, `UIWindowStyleSingleBuffer`, `UIWindowStyleHidden`, `UIWindowOpenGLDeprecated`, `UIWindowOpenGLForward`, `UIWindowOpenGLCoreProfile`, `UIWindowOpenGLLibraryFallback`.
 
 **Graphics Hints:**
 - `GLFWGraphicsHints` - `typedef UIOSWindowGraphicsHints GLFWGraphicsHints;` (from MulleUIApplication). It is a struct encoding profile (0=default, 1=any, 2=core, 3=compat), forward-compat (0/1), API (0=default, 1=NONE, 2=OpenGLES, 3=OpenGL), context-creation library (0=default, 1=native, 2=egl, 3=osmesa), major/minor GLFW context version, and driver-override fields (`glx_vendor`, `driver`, `lib_path`, `egl_vendor`, `software`, `dri_prime`).
-- Predefined literal initializers: `GLFWGraphicsHintsDefault`, `GLFWGraphicsHintsNone`, `GLFWGraphicsHintsGL3`, `GLFWGraphicsHintsGL3_2`, `GLFWGraphicsHintsGLES2`, `GLFWGraphicsHintsGLES3`, `GLFWGraphicsHintsGLES3_2`.
+- Predefined literal initializers: `GLFWGraphicsHintsDefault`, `GLFWGraphicsHintsNone`, `GLFWGraphicsHintsGL3`, `GLFWGraphicsHintsGL3_2`, `GLFWGraphicsHintsGLES2`, `GLFWGraphicsHintsGLES3`, `GLFWGraphicsHintsGLES3_2`, `GLFWGraphicsHintsOSMesa`.
+- `GLFWGraphicsHintsOSMesa` requests offscreen software OpenGL (GL 3.2 core) through OSMesa; intended for use with `MULLE_GLFW_PLATFORM=null` for a display-less application.
 
 ```c
 MULLE_GLFW_GLOBAL
@@ -174,8 +196,13 @@ Configuration:
 - (void) os_swapBuffers;                  // Present rendered frame
 - (void) os_setSwapInterval:(NSUInteger) value;  // Vsync interval (0=off, 1=on)
 - (NSThread *) activeThread;              // Thread that activated context (nil if none)
+
+// Present a CPU-rendered RGBA frame (top row first) directly to the native
+// X11 or Wayland window, reusing the OSMesa software blit path
+- (BOOL) os_presentRGBABytes:(void *) bytes
+                        size:(CGPixelSize) size;
 ```
-These methods do not call `mulleGainAccess`/`mulleRelinquishAccess`.
+These methods do not call `mulleGainAccess`/`mulleRelinquishAccess`. `os_presentRGBABytes:size:` presents a CPU-rendered RGBA frame (top row first) directly to the native X11/Wayland window without NanoVG or OpenGL drawing calls; the next `os_swapBuffers` sees that a software frame was already presented and skips `glfwSwapBuffers`, so the frame is not overwritten by an unrelated GL backbuffer.
 
 **Close Request (Thread-Safe):**
 ```objective-c
@@ -386,9 +413,9 @@ The main entry point for the library. Defines version information and controls G
 
 **Core Macros:**
 ```c
-#define MULLE_GLFW_VERSION  ((0UL << 20) | (1 << 8) | 1)
+#define MULLE_GLFW_VERSION  ((0UL << 20) | (2 << 8) | 0)
 ```
-Version encoded as `((MAJOR << 20) | (MINOR << 8) | PATCH)` → 0.1.1.
+Version encoded as `((MAJOR << 20) | (MINOR << 8) | PATCH)` → 0.2.0.
 
 ```c
 // do not expose any OpenGL stuff here, unless asked to
