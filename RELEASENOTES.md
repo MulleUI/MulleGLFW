@@ -1,6 +1,7 @@
 ## 0.2.0
 
 
+
 * document `+lastWindowError`, returning a thread-local snapshot (code, frame, style mask, graphics hints, title, description) of the last failed window creation on the calling thread
 * document ``-os_presentRGBABytes:size:`,` which presents a CPU-rendered RGBA frame directly to the native X11/Wayland window and makes the next ``os_swapBuffers`` skip `glfwSwapBuffers`
 * document `GLFWGraphicsHintsOSMesa` for offscreen software OpenGL (GL 3.2 core), intended with ``MULLE_GLFW_PLATFORM=null`` for display-less applications
