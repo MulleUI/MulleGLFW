@@ -50,7 +50,7 @@ export MULLE_SDE_TEST_INCLUDE_H_EXCLUDE="pngconf.h pnglibconf.h zconf.h"
 #
 #
 #
-export VALGRIND_OPTS="--suppressions=${MULLE_VIRTUAL_ROOT}/mulle-glfw-valgrind.supp"
+export VALGRIND_OPTIONS="-q --error-exitcode=77 --leak-check=full --num-callers=500 --track-origins=yes --suppressions=${MULLE_VIRTUAL_ROOT}/mulle-glfw-valgrind.supp"
 
 
 #
