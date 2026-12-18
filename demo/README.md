@@ -139,6 +139,6 @@ MESA=/opt/mesa/debug/26.2.0-devel
 LD_LIBRARY_PATH=$MESA/lib/x86_64-linux-gnu __GLX_VENDOR_LIBRARY_NAME=mesa \
   gdb kitchen/Debug/glfw-triangle-opengl
 # Inside gdb:
-# set substitute-path /mesa /home/src/srcU/mesa
+# set substitute-path /mesa /path/to/mesa
 ```
 

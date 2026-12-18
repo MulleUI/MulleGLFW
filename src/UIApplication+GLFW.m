@@ -337,15 +337,15 @@ static void   joystickCallback( int jid, int event)
 
    // glfw actually lies and sends events during joystick functions and
    // not in pollEvents
-   //     event=0x55555663d8f0) at /home/src/srcO/MulleUI/MulleUIApplication/src/UIApplication+UIEvent.m:50
-   // #21 0x000055555586eb7c in joystickCallback (jid=1, event=262146) at /home/src/srcO/MulleUI/MulleGLFW/src/UIApplication+GLFW.m:118
+   //     event=0x55555663d8f0) at ~/MulleUI/MulleUIApplication/src/UIApplication+UIEvent.m:50
+   // #21 0x000055555586eb7c in joystickCallback (jid=1, event=262146) at ~/MulleUI/MulleGLFW/src/UIApplication+GLFW.m:118
    // #22 0x0000555555a47b4f in _glfwInputJoystick (js=0x55555606cc08 <_glfw+10152>, event=262146)
-   //     at /home/nat/.mulle/var/demos-4fd3f1c00ec5/stash/glfw/src/input.c:427
+   //     at ~/.mulle/var/demos-4fd3f1c00ec5/stash/glfw/src/input.c:427
    // #23 0x0000555555a64ade in closeJoystick (js=0x55555606cc08 <_glfw+10152>)
-   //     at /home/nat/.mulle/var/demos-4fd3f1c00ec5/stash/glfw/src/linux_joystick.c:248
+   //     at ~/.mulle/var/demos-4fd3f1c00ec5/stash/glfw/src/linux_joystick.c:248
    // #24 0x0000555555a650d3 in _glfwPollJoystickLinux (js=0x55555606cc08 <_glfw+10152>, mode=0)
-   //     at /home/nat/.mulle/var/demos-4fd3f1c00ec5/stash/glfw/src/linux_joystick.c:398
-   // #25 0x0000555555a4a48e in glfwJoystickIsGamepad (jid=1) at /home/nat/.mulle/var/demos-4fd3f1c00ec5/stash/glfw/src/input.c:1336
+   //     at ~/.mulle/var/demos-4fd3f1c00ec5/stash/glfw/src/linux_joystick.c:398
+   // #25 0x0000555555a4a48e in glfwJoystickIsGamepad (jid=1) at ~/.mulle/var/demos-4fd3f1c00ec5/stash/glfw/src/input.c:1336
    // #26 0x000055555586675f in -[GLFWOSGamepad updateGamepadInfo] (self=0x555558f50bf0, _cmd=<unvollständiger Typ>)
 
    // so UIApplication can't really do locking of its array and then call
